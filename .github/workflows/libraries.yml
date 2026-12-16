@@ -1,0 +1,53 @@
+name: Build 7-Zip libraries
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - platform: win-amd64
+            runner: windows-latest
+          - platform: win-arm64
+            runner: windows-latest
+          - platform: linux-x86_64
+            runner: ubuntu-latest
+          - platform: linux-aarch64
+            runner: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Get 7-Zip commit
+        id: source
+        shell: bash
+        run: echo "commit=$(git rev-parse HEAD:external/7zip)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: res/${{ matrix.platform }}
+          key: library-${{ matrix.platform }}-${{ steps.source.outputs.commit }}-${{ hashFiles('scripts/build_library.py', 'uv.lock') }}
+
+      - uses: astral-sh/setup-uv@v5
+        if: steps.cache.outputs.cache-hit != 'true'
+
+      - name: Build library
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: uv run --only-group library python scripts/build_library.py ${{ matrix.platform }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: library-${{ matrix.platform }}
+          # The directory of the platform is kept because only one of them exists.
+          path: res/
+          if-no-files-found: error

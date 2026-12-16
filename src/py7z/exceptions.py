@@ -2,65 +2,60 @@
 Copyright (c) Modding Forge
 """
 
-from __future__ import annotations
-
 
 class SevenZipError(Exception):
     """
-    Base exception for all py7z errors.
+    Base class of all exceptions that are specific to py7z.
     """
-
-    pass
 
 
 class DllLoadError(SevenZipError):
     """
-    Raised when the 7z.dll cannot be loaded.
+    Raised when the 7-Zip library cannot be loaded.
     """
-
-    pass
 
 
 class HResultError(SevenZipError):
     """
-    Raised when a COM method returns a failing HRESULT.
-
-    Args:
-        hresult (int): The HRESULT value returned by the COM method.
-        message (str): Human-readable description.
+    Raised when 7-Zip reports an error that has no more specific exception.
     """
 
     hresult: int
+    """The unsigned error code."""
 
     def __init__(self, hresult: int, message: str = "") -> None:
         """
-        Initialises the error with an HRESULT code and optional message.
-
         Args:
-            hresult (int): The HRESULT error code.
-            message (str): Optional human-readable description.
+            hresult (int): Error code.
+            message (str, optional): Description. Defaults to the error code.
         """
 
         self.hresult = hresult
-        super().__init__(
-            message or f"HRESULT 0x{hresult & 0xFFFFFFFF:08X}"
-        )
+        super().__init__(message or f"HRESULT 0x{hresult & 0xFFFFFFFF:08X}")
 
 
 class ArchiveOpenError(SevenZipError):
     """
-    Raised when an archive cannot be opened.
+    Raised when an archive is corrupt.
     """
 
-    pass
 
-
-class ArchiveFormatError(SevenZipError):
+class ArchiveFormatError(ArchiveOpenError):
     """
-    Raised when the archive format is unknown or unsupported.
+    Raised when a file is not an archive or its format is not supported.
     """
 
-    pass
+
+class EntryNotFoundError(SevenZipError, LookupError):
+    """
+    Raised when an archive does not contain the requested entry.
+    """
+
+
+class UnsafePathError(SevenZipError):
+    """
+    Raised when an entry would be extracted outside of the output directory.
+    """
 
 
 class PasswordRequiredError(SevenZipError):
@@ -68,34 +63,28 @@ class PasswordRequiredError(SevenZipError):
     Raised when a password is required but not provided.
     """
 
-    pass
-
 
 class WrongPasswordError(SevenZipError):
     """
-    Raised when the provided password is incorrect.
-    """
+    Raised when the provided password is wrong.
 
-    pass
+    Most formats cannot tell a wrong password from corrupt encrypted data.
+    """
 
 
 class ExtractionError(SevenZipError):
     """
-    Raised when extraction of one or more entries fails.
-
-    Args:
-        operation_result (int): The operation result code from 7z.
+    Raised when the content of an entry is not valid.
     """
 
     operation_result: int
+    """The result code reported by 7-Zip."""
 
     def __init__(self, operation_result: int, message: str = "") -> None:
         """
-        Initialises the error with an operation result code.
-
         Args:
-            operation_result (int): The result code from IArchiveExtractCallback.
-            message (str): Optional human-readable description.
+            operation_result (int): Result code reported by 7-Zip.
+            message (str, optional): Description. Defaults to the result code.
         """
 
         self.operation_result = operation_result

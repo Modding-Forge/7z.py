@@ -9,7 +9,9 @@ build/
 
 # Example script output
 example_output/
-res/single_out/
+
+# 7-Zip libraries, see scripts/build_library.py
+res/
 
 # IDE
 .vscode/

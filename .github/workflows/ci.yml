@@ -7,10 +7,17 @@ on:
     branches: [master]
   workflow_call:
 
+permissions:
+  contents: read
+
 jobs:
-  test:
-    name: Run tests
-    runs-on: windows-latest
+  libraries:
+    name: Build 7-Zip
+    uses: ./.github/workflows/libraries.yml
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v4
@@ -19,5 +26,38 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Run pytest
-        run: uv run --extra dev pytest tests/ -v
+      - run: uv run ruff check
+
+      - run: uv run ruff format --check
+
+      - run: uv run pyright --pythonplatform Linux
+
+      - run: uv run pyright --pythonplatform Windows
+
+  test:
+    name: Test on ${{ matrix.runner }} with Python ${{ matrix.python }}
+    needs: libraries
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-latest, windows-11-arm, ubuntu-latest, ubuntu-24.04-arm]
+        python: ["3.12", "3.14"]
+    env:
+      # uv prefers an emulated x64 interpreter on ARM64 Windows.
+      UV_PYTHON: ${{ matrix.runner == 'windows-11-arm' && format('cpython-{0}-windows-aarch64-none', matrix.python) || matrix.python }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: library-*
+          merge-multiple: true
+          path: res/
+
+      - run: uv run pytest

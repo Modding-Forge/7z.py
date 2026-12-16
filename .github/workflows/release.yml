@@ -11,28 +11,34 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   build:
-    name: Build wheel (${{ matrix.plat }})
-    runs-on: windows-latest
+    name: Build wheel (${{ matrix.platform }})
+    runs-on: ubuntu-latest
     needs: test
     strategy:
       matrix:
-        plat: [win_amd64, win32, win_arm64]
+        # The platform "any" contains no library. It allows installing and importing the
+        # package on other systems.
+        platform: [win-amd64, win-arm64, linux-x86_64, linux-aarch64, any]
 
     steps:
       - uses: actions/checkout@v4
 
       - uses: astral-sh/setup-uv@v5
+
+      - uses: actions/download-artifact@v4
         with:
-          enable-cache: true
+          pattern: library-*
+          merge-multiple: true
+          path: res/
 
       - name: Build wheel
         run: uv build --wheel
         env:
-          WHEEL_PLAT: ${{ matrix.plat }}
+          WHEEL_PLATFORM: ${{ matrix.platform }}
 
       - uses: actions/upload-artifact@v4
         with:
-          name: wheel-${{ matrix.plat }}
+          name: wheel-${{ matrix.platform }}
           path: dist/*.whl
 
   publish-pypi:

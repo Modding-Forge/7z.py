@@ -2,129 +2,119 @@
 Copyright (c) Modding Forge
 """
 
-from __future__ import annotations
-
 import datetime
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict
-
-_KILO: float = 1024.0
-_MEGA: float = 1024.0 * 1024.0
-_GIGA: float = 1024.0 * 1024.0 * 1024.0
+from pydantic import BaseModel
 
 
-class ProgressInfo(BaseModel):
+class ProgressInfo(BaseModel, validate_assignment=True):
     """
-    Snapshot of the current archive operation progress.
+    Describes the progress of an operation.
 
-    An instance is passed to the user-defined progress callback on every
-    significant update from `IProgress::SetCompleted`.  The same object
-    is reused across calls; do not retain references across invocations.
-
-    The field layout mirrors NanaZip's `CProgressSync` fields as seen
-    in `ProgressDialog2.h`.
+    The same object is updated and passed to the callback every time. Use `model_copy()`
+    to store it.
     """
-
-    model_config = ConfigDict(validate_assignment=True)
 
     total_bytes: int = 0
-    """Total uncompressed bytes to process (0 when unknown)."""
+    """The number of bytes to process. 0 if it is unknown."""
 
     completed_bytes: int = 0
-    """Uncompressed bytes processed so far."""
+    """The number of processed bytes."""
 
     total_files: int = 0
-    """Total number of items to process."""
+    """The number of entries to process."""
 
     completed_files: int = 0
-    """Number of items fully processed."""
+    """The number of processed entries."""
 
     current_file: Optional[str] = None
-    """Archive-relative path of the item currently being processed."""
+    """The path of the entry that is being processed."""
 
     elapsed_seconds: float = 0.0
-    """Wall-clock seconds elapsed since the operation started."""
+    """The time since the start of the operation."""
 
     speed_bytes_per_sec: float = 0.0
-    """Average throughput in bytes per second."""
+    """The average number of bytes that are processed per second."""
 
     remaining_seconds: Optional[float] = None
-    """Estimated seconds until completion, or `None` if not calculable."""
+    """The estimated time until the end of the operation if it is known."""
 
     percent: float = 0.0
-    """Completion percentage in the range `[0.0, 100.0]`."""
+    """The processed share from 0 to 100."""
 
     is_compressing: bool = False
-    """`True` when creating/updating an archive; `False` when extracting."""
+    """Whether an archive is created instead of extracted."""
 
     @property
     def elapsed(self) -> datetime.timedelta:
-        """
-        Elapsed time as a :class:`datetime.timedelta`.
-
-        Returns:
-            datetime.timedelta: Elapsed wall-clock time.
-        """
+        """The time since the start of the operation."""
 
         return datetime.timedelta(seconds=self.elapsed_seconds)
 
     @property
     def remaining(self) -> Optional[datetime.timedelta]:
-        """
-        Estimated remaining time, or `None` if not yet calculable.
-
-        Returns:
-            Optional[datetime.timedelta]: Remaining time or `None`.
-        """
+        """The estimated time until the end of the operation if it is known."""
 
         if self.remaining_seconds is None:
             return None
         return datetime.timedelta(seconds=self.remaining_seconds)
 
     @property
+    def elapsed_formatted(self) -> str:
+        """The time since the start of the operation, e.g. `00:01:42`."""
+
+        return ProgressInfo.__format_duration(self.elapsed_seconds)
+
+    @property
+    def eta_formatted(self) -> str:
+        """The estimated remaining time, e.g. `00:01:34`, or `--:--:--` if unknown."""
+
+        if self.remaining_seconds is None:
+            return "--:--:--"
+        return ProgressInfo.__format_duration(self.remaining_seconds)
+
+    @property
     def speed_human(self) -> str:
-        """
-        Human-readable throughput string (e.g. `'12.3 MB/s'`).
+        """The average speed with a suitable unit, e.g. `12.3 MB/s`."""
 
-        Returns:
-            str: Formatted speed string.
-        """
-
-        s: float = self.speed_bytes_per_sec
-        if s < _KILO:
-            return f"{s:.0f} B/s"
-        if s < _MEGA:
-            return f"{s / _KILO:.1f} KB/s"
-        if s < _GIGA:
-            return f"{s / _MEGA:.1f} MB/s"
-        return f"{s / _GIGA:.1f} GB/s"
+        speed: float = self.speed_bytes_per_sec
+        if speed < 1024:
+            return f"{speed:.0f} B/s"
+        for unit in ("KB/s", "MB/s"):
+            speed /= 1024
+            if speed < 1024:
+                return f"{speed:.1f} {unit}"
+        return f"{speed / 1024:.1f} GB/s"
 
     @property
     def summary(self) -> str:
+        """The progress in a single line for logs and consoles."""
+
+        parts: list[str] = [
+            f"{self.percent:5.1f}%",
+            self.speed_human,
+            f"elapsed {self.elapsed_formatted}",
+        ]
+        if self.remaining_seconds is not None:
+            parts.append(f"rem {self.eta_formatted}")
+        parts.append(f"[{self.completed_files}/{self.total_files} files]")
+        if self.current_file:
+            parts.append(f"'{self.current_file}'")
+        return "  ".join(parts)
+
+    @staticmethod
+    def __format_duration(seconds: float) -> str:
         """
-        Single-line human-readable progress summary suitable for logging.
+        Formats a duration as hours, minutes and seconds.
+
+        Args:
+            seconds (float): Duration in seconds.
 
         Returns:
-            str: Formatted progress line.
+            str: Formatted duration, e.g. `00:01:42`.
         """
 
-        e: int = int(self.elapsed_seconds)
-        elapsed_str: str = f"{e // 60}:{e % 60:02d}"
-
-        rem_str: str = ""
-        if self.remaining_seconds is not None:
-            r: int = int(self.remaining_seconds)
-            rem_str = f"  rem {r // 60}:{r % 60:02d}"
-
-        file_str: str = (
-            f"  '{self.current_file}'" if self.current_file else ""
-        )
-        return (
-            f"{self.percent:5.1f}%"
-            f"  {self.speed_human}"
-            f"  elapsed {elapsed_str}"
-            f"{rem_str}"
-            f"  [{self.completed_files}/{self.total_files} files]"
-            f"{file_str}"
-        )
+        minutes, remaining_seconds = divmod(int(seconds), 60)
+        hours, minutes = divmod(minutes, 60)
+        return f"{hours:02d}:{minutes:02d}:{remaining_seconds:02d}"
